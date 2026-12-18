@@ -37,16 +37,17 @@ export function inventory(tags, inspect) {
   return [...targets.values()];
 }
 
-export function collect(findings, results, target, observed) {
+const levels = ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
+const actionable = (severity) => ["HIGH", "CRITICAL"].includes(severity);
+
+export function collect(findings, results, target) {
   for (const result of results) {
     for (const vuln of result.Vulnerabilities ?? []) {
       const id = vuln.VulnerabilityID.toUpperCase();
       const key = JSON.stringify([id, result.Type, vuln.PkgName]);
       const hash = createHash("sha256").update(key).digest("hex");
       const marker = `<!-- drift-trivy:${hash} -->`;
-      // A severity downgrade alone does not prove that the package was fixed.
-      observed.add(marker);
-      if (!["HIGH", "CRITICAL"].includes(vuln.Severity)) continue;
+
       if (!findings.has(marker)) {
         findings.set(marker, {
           marker,
@@ -58,7 +59,8 @@ export function collect(findings, results, target, observed) {
         });
       }
       const issue = findings.get(marker);
-      if (vuln.Severity === "CRITICAL") issue.severity = "CRITICAL";
+      if (levels.indexOf(vuln.Severity) > levels.indexOf(issue.severity))
+        issue.severity = vuln.Severity;
       issue.affected.push({
         ...target,
         version: vuln.InstalledVersion,
@@ -74,7 +76,6 @@ function scan() {
     json("skopeo", "inspect", "--raw", `docker://${image}:${tag}`),
   );
   const findings = new Map();
-  const observed = new Set();
   const frontend = new Map();
   const reports = [];
   const failures = [];
@@ -102,7 +103,7 @@ function scan() {
       ) {
         throw new Error("Missing Go inventory or unexpected architecture");
       }
-      collect(findings, report.Results, target, observed);
+      collect(findings, report.Results, target);
       reports.push(report);
       const revision =
         config.config.Labels["org.opencontainers.image.revision"];
@@ -122,7 +123,7 @@ function scan() {
         frontend.set(revision, npm);
         reports.push(npm);
       }
-      collect(findings, frontend.get(revision).Results, target, observed);
+      collect(findings, frontend.get(revision).Results, target);
     } catch (error) {
       console.error(error.message);
       failures.push(digest);
@@ -133,12 +134,11 @@ function scan() {
     "findings.json",
     JSON.stringify({
       findings: issues,
-      observed: [...observed],
       complete: failures.length === 0,
     }),
   );
   console.log(
-    `${targets.length} manifests, ${frontend.size} lockfiles, ${issues.length} HIGH or CRITICAL findings`,
+    `${targets.length} manifests, ${frontend.size} lockfiles, ${issues.filter((f) => actionable(f.severity)).length} HIGH or CRITICAL findings`,
   );
   if (failures.length)
     throw new Error("Incomplete scan for " + failures.join(", "));
@@ -159,40 +159,97 @@ function scan() {
   );
 }
 
-export function planChanges(report, issues) {
+function details(f, issue, runUrl) {
+  const title = `[Trivy] ${f.severity} ${f.id} in ${f.type}/${f.name}`;
+  const rows = f.affected
+    .map(
+      (a) =>
+        `- linux/${a.arch} · ${[...a.tags].sort().join(", ")} · ${a.digest} · installed ${a.version} · fix: ${a.fix}`,
+    )
+    .sort();
+  const summary = [
+    "<!-- trivy-status -->",
+    `**Current severity** ${f.severity}`,
+    "",
+    "Affected images in " + image,
+    "",
+    ...rows,
+  ].join("\n");
+  const previous = issue?.body ?? f.marker;
+  const block = /<!-- trivy-status -->[\s\S]*?<!-- end-trivy-status -->/;
+  const next =
+    summary + "\n\n[Scan run](" + runUrl + ")\n<!-- end-trivy-status -->";
+  // Preserve notes outside the generated section and avoid daily timestamp edits.
+  const body = previous.includes(summary + "\n\n[Scan run]")
+    ? previous
+    : block.test(previous)
+      ? previous.replace(block, () => next)
+      : previous + "\n\n" + next;
+
+  const current = (issue?.labels ?? []).map((label) => label.name);
+  const labels = new Set(current.filter((name) => !actionable(name)));
+  labels.add("security");
+  labels.add("trivy");
+  if (actionable(f.severity)) labels.add(f.severity);
+  const patch = {};
+  if (title !== issue?.title) patch.title = title;
+  if (body !== previous) patch.body = body;
+  if (
+    current.length !== labels.size ||
+    current.some((name) => !labels.has(name))
+  )
+    patch.labels = [...labels];
+  return patch;
+}
+
+export function planChanges(report, issues, runUrl) {
   const known = new Map();
   for (const issue of issues) {
     if (issue.pull_request || issue.user?.login !== "github-actions[bot]")
       continue;
     const marker = issue.body?.match(/<!-- drift-trivy:[a-f0-9]{64} -->/)?.[0];
-    if (marker && (!known.has(marker) || issue.state === "open")) {
+    if (marker && (!known.has(marker) || issue.state === "open"))
       known.set(marker, issue);
-    }
   }
 
   const create = [];
   const updates = [];
-  const observed = new Set(report.observed);
   for (const finding of report.findings) {
     const issue = known.get(finding.marker);
-    observed.add(finding.marker);
-    if (!issue) create.push(finding);
-    else if (issue.state === "closed") {
-      updates.push({ number: issue.number, state: "open", reason: "reopened" });
+    known.delete(finding.marker);
+    const urgent = actionable(finding.severity);
+    if (!issue) {
+      if (urgent) create.push(details(finding, null, runUrl));
+      continue;
     }
+    // A partial scan cannot establish the maximum severity across all images.
+    const patch = report.complete ? details(finding, issue, runUrl) : {};
+    if (urgent && issue.state === "closed") {
+      patch.state = "open";
+      patch.state_reason = "reopened";
+    }
+    if (Object.keys(patch).length)
+      updates.push({ number: issue.number, patch });
   }
-  if (report.complete === true && Array.isArray(report.observed)) {
-    for (const [marker, issue] of known) {
-      if (issue.state === "open" && !observed.has(marker)) {
+  if (report.complete) {
+    for (const issue of known.values()) {
+      if (issue.state === "open")
         updates.push({
           number: issue.number,
-          state: "closed",
-          reason: "completed",
+          patch: { state: "closed", state_reason: "completed" },
         });
-      }
     }
   }
   return { create, updates };
+}
+
+function writeIssue(path, method, payload) {
+  const url = execFileSync(
+    "gh",
+    ["api", path, "--method", method, "--input", "-", "--jq", ".html_url"],
+    { encoding: "utf8", input: JSON.stringify(payload) },
+  );
+  console.log(url.trim());
 }
 
 function notify() {
@@ -208,58 +265,12 @@ function notify() {
     "--slurp",
     path + "?state=all&per_page=100",
   ).flat();
-  const { create, updates } = planChanges(report, issues);
-  console.log(
-    `Issue changes: ${create.length} new, ${updates.length} state changes`,
-  );
-  for (const { number, state, reason } of updates) {
-    console.log(
-      run(
-        "gh",
-        "api",
-        "--method",
-        "PATCH",
-        path + "/" + number,
-        "-f",
-        "state=" + state,
-        "-f",
-        "state_reason=" + reason,
-        "--jq",
-        ".html_url",
-      ),
-    );
-  }
-  for (const f of create) {
-    const title = `[Trivy] ${f.severity} ${f.id} in ${f.type}/${f.name}`;
-    const rows = f.affected.map(
-      (a) =>
-        `- linux/${a.arch} · ${a.tags.join(", ")} · ${a.digest} · installed ${a.version} · fix: ${a.fix}`,
-    );
-    const body = [
-      f.marker,
-      "",
-      "Trivy detected this vulnerability in " + image + ".",
-      "",
-      "Affected images at detection",
-      "",
-      ...rows,
-      "",
-      `[Scan run](https://github.com/${repo}/actions/runs/${process.env.GITHUB_RUN_ID})`,
-    ].join("\n");
-    console.log(
-      run(
-        "gh",
-        "api",
-        path,
-        "-f",
-        "title=" + title,
-        "-f",
-        "body=" + body,
-        "--jq",
-        ".html_url",
-      ),
-    );
-  }
+  const runUrl = `https://github.com/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+  const { create, updates } = planChanges(report, issues, runUrl);
+  console.log(`Issue changes: ${create.length} new, ${updates.length} updates`);
+  for (const { number, patch } of updates)
+    writeIssue(path + "/" + number, "PATCH", patch);
+  for (const payload of create) writeIssue(path, "POST", payload);
 }
 
 if (process.argv[2] === "scan") scan();

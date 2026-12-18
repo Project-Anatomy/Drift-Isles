@@ -36,7 +36,7 @@ jobs:
       - name: Scan published images and their production npm dependencies
         id: scan
         run: node scripts/daily-trivy.js scan
-      - name: Create, close, or reopen Trivy issues
+      - name: Synchronize Trivy issues, severity, and labels
         if: "!cancelled() && hashFiles('findings.json') != ''"
         env:
           SCAN_OUTCOME: ${{ steps.scan.outcome }}

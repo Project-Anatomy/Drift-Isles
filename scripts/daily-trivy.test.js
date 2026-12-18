@@ -43,81 +43,120 @@ function sample(severity, name = "example", version = "1.0") {
 
 test("tracks one advisory per package across architectures, versions and severity changes", () => {
   const findings = new Map();
-  const observed = new Set();
-  collect(findings, sample("MEDIUM"), targets[0], observed);
-  assert.equal(findings.size, 0);
-  collect(findings, sample("HIGH"), targets[0], observed);
-  collect(findings, sample("CRITICAL", "example", "1.1"), targets[1], observed);
+  collect(findings, sample("MEDIUM"), targets[0]);
+  assert.equal(findings.size, 1);
+  collect(findings, sample("HIGH"), targets[0]);
+  collect(findings, sample("CRITICAL", "example", "1.1"), targets[1]);
   assert.equal(findings.size, 1);
   const [issue] = findings.values();
   assert.equal(issue.severity, "CRITICAL");
-  assert.equal(issue.affected.length, 2);
-  collect(findings, sample("HIGH", "another"), targets[0], observed);
+  assert.equal(issue.affected.length, 3);
+  collect(findings, sample("HIGH", "another"), targets[0]);
   assert.equal(findings.size, 2);
 });
 
 function report(severity, target = targets[0], complete = true) {
   const findings = new Map();
-  const observed = new Set();
-  if (severity) collect(findings, sample(severity), target, observed);
+  if (severity) collect(findings, sample(severity), target);
   return {
     findings: [...findings.values()],
-    observed: [...observed],
     complete,
   };
 }
 
 const high = report("HIGH");
+const critical = report("CRITICAL", targets[1]);
+const unchanged = { create: [], updates: [] };
+const [created] = planChanges(high, [], "first").create;
 const issue = {
   number: 42,
   state: "open",
   user: { login: "github-actions[bot]" },
-  body: "Maintainer notes\n" + high.findings[0].marker + "\nDetails",
+  title: created.title,
+  body: "Maintainer notes\n" + created.body,
+  labels: [...created.labels, "bug"].map((name) => ({ name })),
 };
 const closed = { ...issue, state: "closed" };
-const unchanged = { create: [], updates: [] };
 
-test("creates once, closes on a clean scan and reopens the original issue on recurrence", () => {
-  assert.deepEqual(planChanges(high, []), {
-    create: high.findings,
-    updates: [],
-  });
-  assert.deepEqual(planChanges(high, [issue]), unchanged);
-  assert.deepEqual(planChanges(report(), [issue]), {
-    create: [],
-    updates: [{ number: 42, state: "closed", reason: "completed" }],
-  });
-  assert.deepEqual(planChanges(report(), [closed]), unchanged);
-  const recurrence = report("CRITICAL", targets[1]);
-  assert.deepEqual(planChanges(recurrence, [closed]), {
-    create: [],
-    updates: [{ number: 42, state: "open", reason: "reopened" }],
-  });
-  assert.deepEqual(planChanges(recurrence, [issue]), unchanged);
+test("labels new findings and skips unchanged scans", () => {
+  assert.deepEqual(created.labels, ["security", "trivy", "HIGH"]);
+  assert.deepEqual(planChanges(critical, []).create[0].labels, [
+    "security",
+    "trivy",
+    "CRITICAL",
+  ]);
+  assert.deepEqual(planChanges(high, [issue], "later"), unchanged);
+  assert.deepEqual(planChanges(report("MEDIUM"), []), unchanged);
 });
 
-test("partial scans and severity downgrades cannot close issues", () => {
+test("updates severity in both directions without dropping other labels or notes", () => {
+  const { patch } = planChanges(critical, [issue], "second").updates[0];
+  assert.deepEqual(patch.labels, ["security", "trivy", "bug", "CRITICAL"]);
+  assert.match(patch.title, /CRITICAL/);
+  assert.match(patch.body, /Maintainer notes/);
+  assert.match(patch.body, /linux\/arm64/);
+  assert.doesNotMatch(patch.body, /linux\/amd64/);
+  const escalated = {
+    ...issue,
+    ...patch,
+    labels: patch.labels.map((name) => ({ name })),
+  };
+  const downgrade = planChanges(high, [escalated], "third").updates[0].patch;
+  assert.deepEqual(downgrade.labels, ["security", "trivy", "bug", "HIGH"]);
+  assert.match(downgrade.title, /HIGH/);
+  assert.deepEqual(planChanges(critical, [escalated], "third"), unchanged);
+});
+
+test("closes on resolution and reopens the same issue with current labels", () => {
+  assert.deepEqual(planChanges(report(), [issue]).updates, [
+    { number: 42, patch: { state: "closed", state_reason: "completed" } },
+  ]);
+  assert.deepEqual(planChanges(report(), [closed]), unchanged);
+  const recurrence = planChanges(critical, [closed], "latest");
+  assert.equal(recurrence.create.length, 0);
+  const [{ number, patch }] = recurrence.updates;
+  assert.equal(number, 42);
+  assert.equal(patch.state, "open");
+  assert.equal(patch.state_reason, "reopened");
+  assert.ok(patch.labels.includes("CRITICAL"));
+});
+
+test("downgrades below HIGH remove stale severity labels without closing", () => {
+  const { patch } = planChanges(report("LOW"), [issue], "later").updates[0];
+  assert.deepEqual(patch.labels, ["security", "trivy", "bug"]);
+  assert.match(patch.title, /LOW/);
+  assert.equal(patch.state, undefined);
+});
+
+test("partial scans never close or downgrade an issue", () => {
   assert.deepEqual(
     planChanges(report(null, targets[0], false), [issue]),
     unchanged,
   );
   assert.deepEqual(
-    planChanges(report("MEDIUM", targets[1]), [issue]),
+    planChanges(report("MEDIUM", targets[1], false), [issue]),
     unchanged,
   );
-  assert.deepEqual(planChanges(report("LOW"), [closed]), unchanged);
-  assert.deepEqual(
-    planChanges({ ...high, complete: false }, [closed]).updates[0].state,
+  assert.equal(
+    planChanges({ ...high, complete: false }, [closed]).updates[0].patch.state,
     "open",
   );
 });
 
-test("ignores unrelated issues and pull requests", () => {
+test("repairs legacy issues and ignores unrelated issues and pull requests", () => {
+  const legacy = {
+    ...issue,
+    labels: [],
+    body: high.findings[0].marker + "\nLegacy notes",
+  };
+  const { patch } = planChanges(high, [legacy], "new").updates[0];
+  assert.deepEqual(patch.labels, created.labels);
+  assert.match(patch.body, /Legacy notes/);
   const others = [
     { ...issue, pull_request: {} },
     { ...issue, user: { login: "other" } },
     { ...issue, body: "Other automation" },
   ];
   assert.deepEqual(planChanges(report(), others), unchanged);
-  assert.deepEqual(planChanges(high, others).create, high.findings);
+  assert.deepEqual(planChanges(high, others, "first").create, [created]);
 });
