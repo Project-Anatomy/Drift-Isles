@@ -56,7 +56,7 @@ Codacy runs as an installed GitHub app on pull requests. The project checks requ
 
 Every pull request to main runs the project checks, both native OCI builds and Trivy scans, CodeQL, Codacy, workflow linters, and coverage checks. Publication, signing, and the scheduled audit run outside the pull request checks.
 
-Codecov requires at least 90% project line coverage for the `trivy-automation` flag with no allowed shortfall. The build enforces the same threshold independently. To run the coverage check locally, use Node.js 24 or newer.
+Codecov requires at least 90% project line coverage for the `trivy-automation` flag with no allowed shortfall. The Codecov Trivy 90% job checks the exact commit and fails if the report is missing. The build enforces the same threshold independently. To run the coverage check locally, use Node.js 24 or newer.
 
 ```sh
 node --experimental-test-coverage --test-coverage-lines=90 \
