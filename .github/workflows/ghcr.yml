@@ -17,6 +17,7 @@ on:
       - Containerfile
       - container/**
       - scripts/test-oci.sh
+      - scripts/oci-evidence.sh
 
 permissions:
   contents: read
@@ -27,6 +28,7 @@ env:
 
 jobs:
   build:
+    if: inputs.tag != 'v1.1.0'
     strategy:
       matrix:
         include:
@@ -67,6 +69,8 @@ jobs:
 
   publish:
     needs: build
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     permissions:
@@ -78,6 +82,7 @@ jobs:
           pattern: oci-*
           merge-multiple: true
       - name: Publish and verify the OCI index
+        id: push
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,7 +100,109 @@ jobs:
             tags+=(latest)
           fi
           for tag in "${tags[@]}"; do
-            podman manifest push --all --format oci "$index" "docker://$IMAGE:$tag"
+            podman manifest push --digestfile pushed.digest --all --format oci "$index" "docker://$IMAGE:$tag"
+            digest=$(cat pushed.digest)
+            [[ "$digest" == "${first_digest:-$digest}" ]]
+            first_digest=$digest
             podman manifest inspect "$IMAGE:$tag" | jq -e '
               [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
           done
+          echo "digest=$first_digest" >> "$GITHUB_OUTPUT"
+
+  evidence:
+    needs: publish
+    if: >-
+      !cancelled() && (needs.publish.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag == 'v1.1.0'))
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.collect.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Syft
+        run: |
+          curl -fsSL --retry 3 https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz -o syft.tar.gz
+          echo '8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8  syft.tar.gz' | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf syft.tar.gz syft
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Generate SPDX and SLSA predicates
+        id: collect
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          BUILD_RUN: ${{ github.run_id }}
+          BUILD_SHA: ${{ github.workflow_sha }}
+        run: |
+          # The original v1.1.0 release predates signing. Preserve its published bytes.
+          if [[ "$TAG" == v1.1.0 && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            DIGEST=sha256:45686bec4bab75e2bfe19af604eecac8348a544d50e2c781d6c885d98918afbd
+            export BUILD_RUN=50358221721
+            export BUILD_SHA=8376e73f6799b7b13c2b6bf8e87df8ad0eafce72
+          fi
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          skopeo inspect --raw "docker://$IMAGE:$TAG" > published.json
+          echo "${DIGEST#sha256:}  published.json" | sha256sum -c -
+          bash scripts/oci-evidence.sh
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence
+          path: |
+            drift-isles.spdx.json
+            drift-isles.provenance.json
+          if-no-files-found: error
+
+  sign:
+    needs: evidence
+    if: "!cancelled() && needs.evidence.result == 'success'"
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evidence
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Sign and verify the index, native images, and attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.evidence.outputs.digest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          ref="$IMAGE@$DIGEST"
+          trust=(--certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF"
+                 --certificate-oidc-issuer https://token.actions.githubusercontent.com)
+          cosign sign --yes --recursive "$ref"
+          cosign verify "${trust[@]}" "$ref"
+          jq -r '.runDetails.byproducts[].digest.sha256' drift-isles.provenance.json |
+            while read -r sha; do
+              cosign verify "${trust[@]}" "$IMAGE@sha256:$sha"
+            done
+          cosign attest --yes --type spdxjson --predicate drift-isles.spdx.json "$ref"
+          cosign attest --yes --type slsaprovenance1 --predicate drift-isles.provenance.json "$ref"
+          for type in spdxjson slsaprovenance1; do
+            cosign verify-attestation "${trust[@]}" --type "$type" "$ref" > /dev/null
+          done
+
+  attach:
+    needs: sign
+    if: "!cancelled() && needs.sign.result == 'success'"
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evidence
+      - name: Attach predicates to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber drift-isles.spdx.json drift-isles.provenance.json

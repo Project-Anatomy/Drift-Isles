@@ -62,3 +62,18 @@ Copyright © 2026 Drift Isles' Contributors.
 Choose either [MIT](LICENSES/MIT.txt) or [CC0 1.0 Universal](LICENSES/CC0-1.0.txt). The SPDX expression is `MIT OR CC0-1.0`. Dependencies retain their own licenses.
 
 All contributions require SPDX metadata, REUSE compliance, and a DCO sign-off on every commit. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Verify a container release
+
+Use Cosign 3 and Bash to verify the index and its signed attestations. This example pins the original v1.1.0 index. For a different release, substitute its digest and use the matching workflow identity. Published releases use `refs/tags/vX.Y.Z`. Manual publication from the protected branch uses `refs/heads/main`.
+
+```bash
+ref=ghcr.io/project-anatomy/drift-isles@sha256:45686bec4bab75e2bfe19af604eecac8348a544d50e2c781d6c885d98918afbd
+trust=(--certificate-identity https://github.com/Project-Anatomy/Drift-Isles/.github/workflows/ghcr.yml@refs/heads/main
+       --certificate-oidc-issuer https://token.actions.githubusercontent.com)
+cosign verify "${trust[@]}" "$ref"
+cosign verify-attestation "${trust[@]}" --type spdxjson "$ref"
+cosign verify-attestation "${trust[@]}" --type slsaprovenance1 "$ref"
+```
+
+Each [release](https://github.com/Project-Anatomy/Drift-Isles/releases) starting with v1.1.0 includes the SBOM and provenance as downloadable JSON. Use the signed attestations above to verify their contents.

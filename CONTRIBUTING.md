@@ -25,3 +25,9 @@ Install the REUSE CLI with `pipx install reuse==6.3.0`. Run `npm ci` and `npm ru
 Use annotated semantic version tags such as `v1.0.0`. Match the package version to the tag and publish a GitHub release only after the checks pass. Never move a published version tag.
 
 Publishing a GitHub release triggers the **Publish OCI image** workflow. Both native platforms must pass the rootless smoke test before the workflow publishes a single GHCR index with both version tags (for example, `v1.1.0` and `1.1.0`). Only the latest stable GitHub release updates `latest`. To publish an existing release, run the workflow from main with its exact release tag.
+
+## Release signatures
+
+The publishing workflow signs the OCI index and both Linux manifests using Cosign and GitHub Actions OIDC. It generates a Syft SPDX SBOM from the release lockfile and both server binaries. The SLSA v1 provenance records the source, base images, build workflow, run, and platform digests. Both documents are signed attestations on the index and are also attached as JSON release assets.
+
+The first signed version, v1.1.0, was built before signing was enabled. Dispatching that version signs the pinned original index from run 50358221721 without rebuilding it. For other releases the digest comes directly from the publication job.
