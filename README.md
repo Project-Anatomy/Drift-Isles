@@ -19,6 +19,24 @@ npm run dev
 
 Open the local URL printed by Vite. Run `npm run build` to create a static production build in `dist/` and `npm run preview` to inspect it.
 
+## Run with rootless Podman
+
+Use a Linux account configured for rootless Podman. Run these commands as your regular user. The first command should print `true`.
+
+```sh
+podman info --format '{{.Host.Security.Rootless}}'
+podman build --format oci --tag localhost/drift-isles:1.1.0 .
+podman run --rm --read-only --read-only-tmpfs=false --cap-drop=all \
+  --security-opt=no-new-privileges -p 127.0.0.1:8080:8080 \
+  localhost/drift-isles:1.1.0
+```
+
+Open http://127.0.0.1:8080 and press Ctrl+C in the terminal to stop. The container serves static assets on port 8080 and returns HTTP 204 at `/healthz`. WebGL runs in your browser. The server runs as UID and GID 65532, refuses UID 0, and needs no writable volumes or GPU access.
+
+On Linux x86-64, you can skip the build by downloading the [release](https://github.com/Project-Anatomy/Drift-Isles/releases/tag/v1.1.0) archive and running `podman load -i drift-isles-1.1.0-linux-amd64.oci.tar` before the same run command.
+
+Run `bash scripts/test-oci.sh` to build and test locally. To test a loaded image, pass its local name as the first argument.
+
 ## Explore
 
 - Drag horizontally to rotate the island and vertically to tilt the camera.

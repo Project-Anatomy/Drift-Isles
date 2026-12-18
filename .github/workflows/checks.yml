@@ -39,3 +39,5 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run build
+      - name: Build and test the rootless OCI image
+        run: bash scripts/test-oci.sh
