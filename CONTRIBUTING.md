@@ -45,3 +45,9 @@ To rescan a published release without pushing or signing images, run `gh workflo
 [Daily Trivy audit](https://github.com/Project-Anatomy/Drift-Isles/actions/workflows/daily-trivy.yml) runs at 00:37 UTC daily and can be started manually on main. It resolves GHCR tags to unique Linux AMD64 and ARM64 manifests, skips signature metadata, and scans production npm dependencies at the recorded source revisions. Complete reports appear in GitHub Security under `trivy-published-images`.
 
 A new HIGH or CRITICAL finding opens one issue per advisory ID, package type, and package name. The first report lists affected versions and architectures. The workflow checks both open and closed bot issues before filing. Keep the hidden marker in the issue body when editing it. After a complete scan, the workflow closes the issue only if the finding is absent from every scanned image and lockfile. A severity downgrade alone does not close it. An incomplete scan never closes issues. If a closed finding appears at HIGH or CRITICAL severity, the workflow reopens the original issue, including one closed manually. It preserves the issue number, description, and discussion.
+
+The bot applies `security` and `trivy` and uses the highest severity found across published images. It synchronizes the title, generated description section, and either `HIGH` or `CRITICAL` after complete scans. Below HIGH it removes both severity labels. Keep manual notes outside the generated status block. Other labels are preserved.
+
+## Continuous integration
+
+Codacy runs as an installed GitHub app on pull requests. The project checks require REUSE linting before the build. The security and coverage workflow runs actionlint, zizmor, and CodeQL for JavaScript, Go, and GitHub Actions. Codecov receives LCOV coverage for the Trivy automation tests under the `trivy-automation` flag.
