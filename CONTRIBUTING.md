@@ -31,3 +31,11 @@ Publishing a GitHub release triggers the **Publish OCI image** workflow. Both na
 The publishing workflow signs the OCI index and both Linux manifests using Cosign and GitHub Actions OIDC. It generates a Syft SPDX SBOM from the release lockfile and both server binaries. The SLSA v1 provenance records the source, base images, build workflow, run, and platform digests. Both documents are signed attestations on the index and are also attached as JSON release assets.
 
 The first signed version, v1.1.0, was built before signing was enabled. Dispatching that version signs the pinned original index from run 50358221721 without rebuilding it. For other releases the digest comes directly from the publication job.
+
+## OCI vulnerability policy
+
+Before pushing to GHCR, the release workflow scans both tested OCI archives with Trivy. It also scans the production npm lockfile because the browser assets are bundled. The workflow uploads all severities to [GitHub Security](https://github.com/Project-Anatomy/Drift-Isles/security/code-scanning) under separate Linux AMD64 and ARM64 categories before evaluating the gate.
+
+A HIGH or CRITICAL vulnerability on either platform blocks the entire image publication, including when no fix is available. Scan errors, missing inventories, and failed SARIF uploads also block publication. The GitHub release that triggered the workflow remains available.
+
+To rescan a published release without pushing or signing images, run `gh workflow run ghcr.yml --ref main -f tag=v1.1.0 -f scan_only=true` with the desired release tag.
