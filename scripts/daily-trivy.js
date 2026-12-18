@@ -37,14 +37,16 @@ export function inventory(tags, inspect) {
   return [...targets.values()];
 }
 
-export function collect(findings, results, target) {
+export function collect(findings, results, target, observed) {
   for (const result of results) {
     for (const vuln of result.Vulnerabilities ?? []) {
-      if (!["HIGH", "CRITICAL"].includes(vuln.Severity)) continue;
       const id = vuln.VulnerabilityID.toUpperCase();
       const key = JSON.stringify([id, result.Type, vuln.PkgName]);
       const hash = createHash("sha256").update(key).digest("hex");
       const marker = `<!-- drift-trivy:${hash} -->`;
+      // A severity downgrade alone does not prove that the package was fixed.
+      observed.add(marker);
+      if (!["HIGH", "CRITICAL"].includes(vuln.Severity)) continue;
       if (!findings.has(marker)) {
         findings.set(marker, {
           marker,
@@ -72,6 +74,7 @@ function scan() {
     json("skopeo", "inspect", "--raw", `docker://${image}:${tag}`),
   );
   const findings = new Map();
+  const observed = new Set();
   const frontend = new Map();
   const reports = [];
   const failures = [];
@@ -99,7 +102,7 @@ function scan() {
       ) {
         throw new Error("Missing Go inventory or unexpected architecture");
       }
-      collect(findings, report.Results, target);
+      collect(findings, report.Results, target, observed);
       reports.push(report);
       const revision =
         config.config.Labels["org.opencontainers.image.revision"];
@@ -119,14 +122,21 @@ function scan() {
         frontend.set(revision, npm);
         reports.push(npm);
       }
-      collect(findings, frontend.get(revision).Results, target);
+      collect(findings, frontend.get(revision).Results, target, observed);
     } catch (error) {
       console.error(error.message);
       failures.push(digest);
     }
   }
   const issues = [...findings.values()];
-  writeFileSync("findings.json", JSON.stringify(issues));
+  writeFileSync(
+    "findings.json",
+    JSON.stringify({
+      findings: issues,
+      observed: [...observed],
+      complete: failures.length === 0,
+    }),
+  );
   console.log(
     `${targets.length} manifests, ${frontend.size} lockfiles, ${issues.length} HIGH or CRITICAL findings`,
   );
@@ -149,20 +159,46 @@ function scan() {
   );
 }
 
-export function pending(findings, issues) {
-  const known = new Set();
+export function planChanges(report, issues) {
+  const known = new Map();
   for (const issue of issues) {
-    if (issue.pull_request || issue.user.login !== "github-actions[bot]")
+    if (issue.pull_request || issue.user?.login !== "github-actions[bot]")
       continue;
-    const marker = issue.body?.match(/<!-- drift-trivy:[a-f0-9]{64} -->/);
-    if (marker) known.add(marker[0]);
+    const marker = issue.body?.match(/<!-- drift-trivy:[a-f0-9]{64} -->/)?.[0];
+    if (marker && (!known.has(marker) || issue.state === "open")) {
+      known.set(marker, issue);
+    }
   }
-  return findings.filter((f) => !known.has(f.marker));
+
+  const create = [];
+  const updates = [];
+  const observed = new Set(report.observed);
+  for (const finding of report.findings) {
+    const issue = known.get(finding.marker);
+    observed.add(finding.marker);
+    if (!issue) create.push(finding);
+    else if (issue.state === "closed") {
+      updates.push({ number: issue.number, state: "open", reason: "reopened" });
+    }
+  }
+  if (report.complete === true && Array.isArray(report.observed)) {
+    for (const [marker, issue] of known) {
+      if (issue.state === "open" && !observed.has(marker)) {
+        updates.push({
+          number: issue.number,
+          state: "closed",
+          reason: "completed",
+        });
+      }
+    }
+  }
+  return { create, updates };
 }
 
 function notify() {
-  const findings = JSON.parse(readFileSync("findings.json", "utf8"));
-  if (!findings.length) return;
+  const report = JSON.parse(readFileSync("findings.json", "utf8"));
+  report.complete =
+    report.complete === true && process.env.SCAN_OUTCOME === "success";
   const repo = process.env.GITHUB_REPOSITORY;
   const path = "repos/" + repo + "/issues";
   const issues = json(
@@ -172,7 +208,28 @@ function notify() {
     "--slurp",
     path + "?state=all&per_page=100",
   ).flat();
-  for (const f of pending(findings, issues)) {
+  const { create, updates } = planChanges(report, issues);
+  console.log(
+    `Issue changes: ${create.length} new, ${updates.length} state changes`,
+  );
+  for (const { number, state, reason } of updates) {
+    console.log(
+      run(
+        "gh",
+        "api",
+        "--method",
+        "PATCH",
+        path + "/" + number,
+        "-f",
+        "state=" + state,
+        "-f",
+        "state_reason=" + reason,
+        "--jq",
+        ".html_url",
+      ),
+    );
+  }
+  for (const f of create) {
     const title = `[Trivy] ${f.severity} ${f.id} in ${f.type}/${f.name}`;
     const rows = f.affected.map(
       (a) =>

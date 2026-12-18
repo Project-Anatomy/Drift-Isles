@@ -34,10 +34,12 @@ jobs:
           tar -C "$RUNNER_TEMP" -xzf trivy.tar.gz trivy
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Scan published images and their production npm dependencies
+        id: scan
         run: node scripts/daily-trivy.js scan
-      - name: Open issues for new HIGH and CRITICAL findings
+      - name: Create, close, or reopen Trivy issues
         if: "!cancelled() && hashFiles('findings.json') != ''"
         env:
+          SCAN_OUTCOME: ${{ steps.scan.outcome }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/daily-trivy.js notify
       - name: Report the complete inventory to GitHub Security
