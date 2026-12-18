@@ -51,3 +51,16 @@ The bot applies `security` and `trivy` and uses the highest severity found acros
 ## Continuous integration
 
 Codacy runs as an installed GitHub app on pull requests. The project checks require REUSE linting before the build. The security and coverage workflow runs actionlint, zizmor, and CodeQL for JavaScript, Go, and GitHub Actions. Codecov receives LCOV coverage for the Trivy automation tests under the `trivy-automation` flag.
+
+### Merge requirements
+
+Every pull request to main runs the project checks, both native OCI builds and Trivy scans, CodeQL, Codacy, workflow linters, and coverage checks. Publication, signing, and the scheduled audit run outside the pull request checks.
+
+Codecov requires at least 90% project line coverage for the `trivy-automation` flag with no allowed shortfall. The build enforces the same threshold independently. To run the coverage check locally, use Node.js 24 or newer.
+
+```sh
+node --experimental-test-coverage --test-coverage-lines=90 \
+  --test-coverage-include='scripts/daily-trivy.js' --test scripts/daily-trivy.test.js
+```
+
+The tests use temporary workspaces and simulate the registry, Trivy, Git, and GitHub CLI commands. They never need write access to the repository.

@@ -44,7 +44,10 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: node --test scripts/daily-trivy.test.js
+      - name: Require 90% line coverage for the Trivy automation
+        run: |
+          node --experimental-test-coverage --test-coverage-lines=90 \
+            --test-coverage-include='scripts/daily-trivy.js' --test scripts/daily-trivy.test.js
       - run: npm ci
       - run: npm run build
       - name: Build and test the rootless OCI image

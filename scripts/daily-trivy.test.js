@@ -3,7 +3,23 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collect, inventory, planChanges } from "./daily-trivy.js";
+import childProcess from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  rmSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+  collect,
+  inventory,
+  planChanges,
+  scan,
+  notify,
+} from "./daily-trivy.js";
 
 const index = {
   manifests: ["amd64", "arm64"].map((architecture, i) => ({
@@ -159,4 +175,173 @@ test("repairs legacy issues and ignores unrelated issues and pull requests", () 
   ];
   assert.deepEqual(planChanges(report(), others), unchanged);
   assert.deepEqual(planChanges(high, others, "first").create, [created]);
+});
+
+// Exercise the actual scan and notification paths in a disposable workspace.
+// Only external commands are simulated. No registry or GitHub credentials are used.
+function sandbox(t, execute) {
+  const cwd = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), "drift-audit-"));
+  const previous = process.env;
+  t.after(() => {
+    process.chdir(cwd);
+    process.env = previous;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  process.env = {
+    GITHUB_REPOSITORY: "example/atlas",
+    GITHUB_RUN_ID: "123",
+    SCAN_OUTCOME: "success",
+  };
+  t.mock.method(childProcess, "execFileSync", execute);
+}
+
+const readJSON = (file) => JSON.parse(readFileSync(file, "utf8"));
+const revision = "a".repeat(40);
+
+function fakeScan(t, fault) {
+  const images = [];
+  let lockfiles = 0;
+  sandbox(t, (cmd, args) => {
+    const [action] = args;
+    if (cmd === "skopeo" && action === "list-tags")
+      return JSON.stringify({ Tags: ["latest", "v1.1.0"] });
+    if (cmd === "skopeo" && action === "inspect") return JSON.stringify(index);
+    if (cmd === "git") {
+      assert.deepEqual(args, ["show", revision + ":package-lock.json"]);
+      return '{"lockfileVersion":3}';
+    }
+    assert.equal(cmd, "trivy");
+    if (action === "image") {
+      const arch = args[args.indexOf("--platform") + 1].split("/")[1];
+      images.push(arch);
+      const broken = arch === "arm64";
+      const ref = targets.find((target) => target.arch === arch);
+      assert.equal(
+        args.at(-1),
+        "ghcr.io/project-anatomy/drift-isles@" + ref.digest,
+      );
+      const config = {
+        Labels: {
+          "org.opencontainers.image.revision":
+            broken && fault === "revision" ? "../untrusted" : revision,
+        },
+      };
+      return JSON.stringify({
+        Metadata: { ImageConfig: { architecture: arch, config } },
+        Results:
+          broken && fault === "go"
+            ? []
+            : [{ Type: "gobinary", Packages: [{ Name: "stdlib" }] }],
+      });
+    }
+    if (action === "fs") {
+      lockfiles++;
+      assert.equal(
+        readJSON(join(args.at(-1), "package-lock.json")).lockfileVersion,
+        3,
+      );
+      return JSON.stringify({
+        Results:
+          fault === "npm"
+            ? []
+            : [{ ...sample("HIGH")[0], Packages: [{ Name: "example" }] }],
+      });
+    }
+    assert.deepEqual(args, [
+      "convert",
+      "--format",
+      "sarif",
+      "--output",
+      "daily.sarif",
+      "audit/report.json",
+    ]);
+    return "";
+  });
+  return { images, lockfiles: () => lockfiles };
+}
+
+test("scans both digests once, reuses the source lockfile and combines SARIF input", (t) => {
+  const calls = fakeScan(t);
+  scan();
+  assert.deepEqual(calls.images, ["amd64", "arm64"]);
+  assert.equal(calls.lockfiles(), 1);
+  const report = readJSON("findings.json");
+  assert.equal(report.complete, true);
+  assert.equal(report.findings.length, 1);
+  assert.deepEqual(
+    report.findings[0].affected.map((a) => a.arch),
+    ["amd64", "arm64"],
+  );
+  assert.deepEqual(
+    readJSON("audit/report.json").Results.map((r) => r.Type),
+    ["gobinary", "npm", "gobinary"],
+  );
+  assert.equal(
+    childProcess.execFileSync.mock.calls.at(-1).arguments[1][0],
+    "convert",
+  );
+});
+
+for (const fault of ["go", "revision", "npm"]) {
+  test(
+    "rejects an incomplete scan with invalid " + fault + " metadata",
+    (t) => {
+      const calls = fakeScan(t, fault);
+      assert.throws(scan, /Incomplete scan/);
+      assert.deepEqual(calls.images, ["amd64", "arm64"]);
+      const report = readJSON("findings.json");
+      assert.equal(report.complete, false);
+      assert.equal(report.findings.length, fault === "npm" ? 0 : 1);
+      assert.equal(existsSync("audit/report.json"), false);
+    },
+  );
+}
+
+test("posts once, preserves the original issue across pages and gates closure on scan success", (t) => {
+  const writes = [];
+  const path = "repos/example/atlas/issues";
+  let existing;
+  sandbox(t, (cmd, args, options) => {
+    assert.equal(cmd, "gh");
+    if (args.includes("--paginate")) {
+      assert.deepEqual(args, [
+        "api",
+        "--paginate",
+        "--slurp",
+        path + "?state=all&per_page=100",
+      ]);
+      return JSON.stringify([[], existing ? [existing] : []]);
+    }
+    const payload = JSON.parse(options.input);
+    const method = args[3];
+    writes.push(method);
+    if (method === "POST") {
+      assert.equal(args[1], path);
+      assert.equal(existing, undefined);
+      assert.match(payload.body, /example\/atlas\/actions\/runs\/123/);
+      existing = { ...issue, body: payload.body };
+    } else {
+      assert.equal(args[1], path + "/42");
+      Object.assign(existing, payload);
+    }
+    return "https://github.com/example/atlas/issues/42";
+  });
+  const send = (value) => {
+    writeFileSync("findings.json", JSON.stringify(value));
+    notify();
+  };
+  send(high);
+  send(high);
+  process.env.SCAN_OUTCOME = "failure";
+  send(report());
+  assert.deepEqual(writes, ["POST"]);
+  process.env.SCAN_OUTCOME = "success";
+  send(report());
+  assert.equal(existing.state_reason, "completed");
+  send(critical);
+  assert.equal(existing.state_reason, "reopened");
+  assert.ok(existing.labels.includes("CRITICAL"));
+  assert.deepEqual(writes, ["POST", "PATCH", "PATCH"]);
 });
