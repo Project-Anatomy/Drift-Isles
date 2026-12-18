@@ -23,3 +23,5 @@ Install the REUSE CLI with `pipx install reuse==6.3.0`. Run `npm ci` and `npm ru
 ## Releases
 
 Use annotated semantic version tags such as `v1.0.0`. Match the package version to the tag and publish a GitHub release only after the checks pass. Never move a published version tag.
+
+Publishing a GitHub release triggers the **Publish OCI image** workflow. Both native platforms must pass the rootless smoke test before the workflow publishes a single GHCR index with both version tags (for example, `v1.1.0` and `1.1.0`). Only the latest stable GitHub release updates `latest`. To publish an existing release, run the workflow from main with its exact release tag.

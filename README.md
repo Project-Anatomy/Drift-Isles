@@ -25,15 +25,17 @@ Use a Linux account configured for rootless Podman. Run these commands as your r
 
 ```sh
 podman info --format '{{.Host.Security.Rootless}}'
-podman build --format oci --tag localhost/drift-isles:1.1.0 .
+podman pull ghcr.io/project-anatomy/drift-isles:latest
 podman run --rm --read-only --read-only-tmpfs=false --cap-drop=all \
   --security-opt=no-new-privileges -p 127.0.0.1:8080:8080 \
-  localhost/drift-isles:1.1.0
+  ghcr.io/project-anatomy/drift-isles:latest
 ```
 
 Open http://127.0.0.1:8080 and press Ctrl+C in the terminal to stop. The container serves static assets on port 8080 and returns HTTP 204 at `/healthz`. WebGL runs in your browser. The server runs as UID and GID 65532, refuses UID 0, and needs no writable volumes or GPU access.
 
-On Linux x86-64, you can skip the build by downloading the [release](https://github.com/Project-Anatomy/Drift-Isles/releases/tag/v1.1.0) archive and running `podman load -i drift-isles-1.1.0-linux-amd64.oci.tar` before the same run command.
+The [GHCR image](https://github.com/orgs/Project-Anatomy/packages/container/package/drift-isles) supports Linux AMD64 and ARM64. Podman selects the matching image automatically. Replace `latest` with a release tag such as `v1.1.0` to select a specific version.
+
+To build from source, run `podman build --format oci -t localhost/drift-isles:dev .` and use `localhost/drift-isles:dev` in the run command.
 
 Run `bash scripts/test-oci.sh` to build and test locally. To test a loaded image, pass its local name as the first argument.
 
