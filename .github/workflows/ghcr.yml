@@ -96,6 +96,6 @@ jobs:
           fi
           for tag in "${tags[@]}"; do
             podman manifest push --all --format oci "$index" "docker://$IMAGE:$tag"
-            podman manifest inspect "docker://$IMAGE:$tag" | jq -e '
+            podman manifest inspect "$IMAGE:$tag" | jq -e '
               [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
           done
