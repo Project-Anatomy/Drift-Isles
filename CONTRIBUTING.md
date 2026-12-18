@@ -39,3 +39,9 @@ Before pushing to GHCR, the release workflow scans both tested OCI archives with
 A HIGH or CRITICAL vulnerability on either platform blocks the entire image publication, including when no fix is available. Scan errors, missing inventories, and failed SARIF uploads also block publication. The GitHub release that triggered the workflow remains available.
 
 To rescan a published release without pushing or signing images, run `gh workflow run ghcr.yml --ref main -f tag=v1.1.0 -f scan_only=true` with the desired release tag.
+
+## Daily vulnerability monitoring
+
+[Daily Trivy audit](https://github.com/Project-Anatomy/Drift-Isles/actions/workflows/daily-trivy.yml) runs at 00:37 UTC daily and can be started manually on main. It resolves GHCR tags to unique Linux AMD64 and ARM64 manifests, skips signature metadata, and scans production npm dependencies at the recorded source revisions. Complete reports appear in GitHub Security under `trivy-published-images`.
+
+A new HIGH or CRITICAL finding opens one issue per advisory ID, package type, and package name. The first report lists affected versions and architectures. The workflow checks both open and closed bot issues before filing. Keep the hidden marker in the issue body when editing it. Closing an issue prevents automatic refiling for that finding.

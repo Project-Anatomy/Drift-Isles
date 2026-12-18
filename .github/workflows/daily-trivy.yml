@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
+# SPDX-License-Identifier: MIT OR CC0-1.0
+
+name: Daily Trivy audit
+on:
+  schedule:
+    - cron: '37 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-trivy-drift-isles
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-pinned Trivy
+        run: |
+          curl -fsSL --retry 3 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o trivy.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf trivy.tar.gz trivy
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Scan published images and their production npm dependencies
+        run: node scripts/daily-trivy.js scan
+      - name: Open issues for new HIGH and CRITICAL findings
+        if: "!cancelled() && hashFiles('findings.json') != ''"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/daily-trivy.js notify
+      - name: Report the complete inventory to GitHub Security
+        if: "!cancelled() && hashFiles('daily.sarif') != ''"
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: daily.sarif
+          category: trivy-published-images
+          wait-for-processing: true
