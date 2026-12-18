@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
+# SPDX-License-Identifier: MIT OR CC0-1.0
+
+codecov:
+  require_ci_to_pass: false
+coverage:
+  precision: 2
+  round: down
+  status:
+    project:
+      default:
+        target: 90%
+        threshold: 0%
+        flags:
+          - trivy-automation
+        if_not_found: failure
+        informational: false
+    patch:
+      default:
+        target: auto
+        if_not_found: success

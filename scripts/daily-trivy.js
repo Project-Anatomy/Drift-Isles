@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
 // SPDX-License-Identifier: MIT OR CC0-1.0
 
-import { execFileSync } from "node:child_process";
+import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const image = "ghcr.io/project-anatomy/drift-isles";
 const run = (cmd, ...args) =>
-  execFileSync(cmd, args, {
+  childProcess.execFileSync(cmd, args, {
     encoding: "utf8",
     maxBuffer: 128 * 1024 * 1024,
     stdio: ["pipe", "pipe", "inherit"],
@@ -70,7 +70,7 @@ export function collect(findings, results, target) {
   }
 }
 
-function scan() {
+export function scan() {
   const { Tags } = json("skopeo", "list-tags", "docker://" + image);
   const targets = inventory(Tags, (tag) =>
     json("skopeo", "inspect", "--raw", `docker://${image}:${tag}`),
@@ -244,7 +244,7 @@ export function planChanges(report, issues, runUrl) {
 }
 
 function writeIssue(path, method, payload) {
-  const url = execFileSync(
+  const url = childProcess.execFileSync(
     "gh",
     ["api", path, "--method", method, "--input", "-", "--jq", ".html_url"],
     { encoding: "utf8", input: JSON.stringify(payload) },
@@ -252,7 +252,7 @@ function writeIssue(path, method, payload) {
   console.log(url.trim());
 }
 
-function notify() {
+export function notify() {
   const report = JSON.parse(readFileSync("findings.json", "utf8"));
   report.complete =
     report.complete === true && process.env.SCAN_OUTCOME === "success";
