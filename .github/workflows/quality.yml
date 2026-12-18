@@ -101,3 +101,30 @@ jobs:
           files: coverage.lcov
           flags: trivy-automation
           fail_ci_if_error: true
+
+  codecov-threshold:
+    name: Codecov Trivy 90%
+    needs: codecov
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {}
+    steps:
+      - name: Require the Codecov report for this exact commit
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          url="https://api.codecov.io/api/v2/github/${GITHUB_REPOSITORY%/*}/repos/${GITHUB_REPOSITORY#*/}/report/"
+          for attempt in {1..24}; do
+            if curl -fsSL --max-time 10 "$url?sha=$REVISION&flag=trivy-automation" -o report.json &&
+              jq -e '.files[] | select(.name == "scripts/daily-trivy.js") | .totals |
+                select(.lines > 0 and (.hits | type) == "number")' report.json > totals.json; then
+              cat totals.json
+              jq -e '.hits * 100 >= .lines * 90' totals.json
+              exit 0
+            fi
+            echo "Waiting for Codecov to process $REVISION (attempt $attempt)"
+            sleep 10
+          done
+          echo "::error::Missing Codecov coverage for scripts/daily-trivy.js"
+          exit 1
