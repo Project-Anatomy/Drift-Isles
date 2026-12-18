@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
+#
+# SPDX-License-Identifier: MIT OR CC0-1.0
+
+node_modules/
+dist/

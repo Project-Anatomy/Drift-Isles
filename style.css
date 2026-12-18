@@ -1,0 +1,350 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
+ *
+ * SPDX-License-Identifier: MIT OR CC0-1.0
+ */
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: linear-gradient(#99d9e6, #ddf4ef 68%, #fff5dc);
+  color: #123947;
+  font:
+    16px "DM Sans Variable",
+    sans-serif;
+  --gap: 4.3vw;
+  --glass: #ffffff85;
+}
+body[data-time="Sunset"] {
+  background: linear-gradient(#cf9ea9, #ffd1a4 65%, #fff0c5);
+  color: #482c42;
+}
+body[data-time="Night"] {
+  background: linear-gradient(#102045, #254977 68%, #6479a0);
+  color: #fff;
+  --glass: #183253ad;
+}
+canvas {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+}
+canvas:active {
+  cursor: grabbing;
+}
+header,
+footer,
+nav,
+strong,
+button,
+#hint,
+#steps,
+small {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header,
+footer {
+  position: fixed;
+  left: var(--gap);
+  right: var(--gap);
+  justify-content: space-between;
+  z-index: 2;
+}
+header {
+  top: 4.5vh;
+}
+footer {
+  bottom: 5vh;
+}
+strong {
+  font-size: 26px;
+  letter-spacing: -1.3px;
+  font-weight: 850;
+  gap: 9px;
+}
+button,
+#time {
+  border-radius: 40px;
+  background: var(--glass);
+  border: 1px solid #ffffff6b;
+  backdrop-filter: blur(10px);
+}
+button {
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  font-size: 14px;
+  cursor: pointer;
+  justify-content: center;
+  height: 46px;
+  min-width: 46px;
+  transition: 0.2s;
+}
+button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px #183f521a;
+}
+button:active {
+  transform: scale(0.95);
+}
+button svg,
+#hint svg {
+  width: 20px;
+  height: 20px;
+}
+#journal {
+  padding: 0 17px;
+  gap: 9px;
+}
+b {
+  font-size: 12px;
+}
+main {
+  position: fixed;
+  left: 7vw;
+  top: 49%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+nav {
+  pointer-events: auto;
+}
+small {
+  font-weight: 800;
+  font-size: 12px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+small:before {
+  content: "";
+  width: 35px;
+  height: 2px;
+  background: currentColor;
+}
+h1,
+h2 {
+  font: 400 clamp(72px, min(8.7vw, 14vh), 160px)/0.9 "DM Serif Display";
+  letter-spacing: -0.055em;
+  margin: 26px 0;
+}
+p {
+  line-height: 1.6;
+  opacity: 0.85;
+}
+#intro {
+  font-size: clamp(16px, 1.28vw, 21px);
+  width: 19em;
+  margin: 0 0 32px;
+}
+main button {
+  height: 54px;
+  width: 54px;
+  border: 1px solid currentColor;
+  background: transparent;
+}
+main button svg {
+  width: 25px;
+  height: 25px;
+}
+#next,
+#time .active,
+button[aria-pressed="true"] {
+  background: #123947;
+  color: white;
+  border-color: transparent;
+}
+#steps {
+  margin-left: 13px;
+  gap: 8px;
+}
+#steps i {
+  background: currentColor;
+  width: 7px;
+  height: 7px;
+  border-radius: 20px;
+  opacity: 0.25;
+}
+#steps i.active {
+  width: 26px;
+  opacity: 1;
+}
+#time {
+  padding: 5px;
+  gap: 2px;
+}
+#time button {
+  background: none;
+  border: 0;
+  min-width: 40px;
+  height: 40px;
+  backdrop-filter: none;
+}
+#time .active {
+  padding: 0 16px;
+  gap: 8px;
+}
+#hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  font-weight: 550;
+  opacity: 0.78;
+}
+#pins button {
+  position: absolute;
+  translate: -50% -50%;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #123947;
+  background: white;
+  box-shadow:
+    0 0 0 6px #ffffff63,
+    0 3px 10px #19353260;
+}
+#pins svg {
+  width: 16px;
+}
+#pins button:hover {
+  transform: scale(1.2);
+}
+dialog {
+  border: 0;
+  border-radius: 25px;
+  background: #f5fbf7;
+  color: #123947;
+  padding: 40px;
+  width: min(460px, 92vw);
+}
+dialog::backdrop {
+  background: #0c27375c;
+  backdrop-filter: blur(6px);
+}
+#close {
+  position: absolute;
+  right: 15px;
+  top: 15px;
+}
+h2 {
+  font-size: 44px;
+}
+article button {
+  width: 100%;
+  justify-content: start;
+  padding: 0 14px;
+  margin: 6px 0;
+}
+article button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  header {
+    top: 2.5vh;
+  }
+  strong {
+    font-size: 20px;
+    gap: 5px;
+  }
+  strong svg {
+    width: 32px;
+  }
+  #journal span,
+  #hint {
+    display: none;
+  }
+  nav {
+    gap: 6px;
+  }
+  button {
+    height: 39px;
+    min-width: 39px;
+  }
+  #journal {
+    padding: 0 10px;
+  }
+  main {
+    top: 12%;
+    left: 5%;
+    transform: none;
+    width: 90%;
+  }
+  small {
+    font-size: 10px;
+  }
+  h1 {
+    font-size: clamp(36px, 10vw, 62px);
+    margin: 10px 0;
+  }
+  h1 br {
+    display: none;
+  }
+  #intro {
+    font-size: 14px;
+    width: 100%;
+    margin: 0;
+  }
+  main nav {
+    position: fixed;
+    top: 81%;
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 14px;
+  }
+  #steps {
+    margin: 0;
+  }
+  #next {
+    order: 2;
+  }
+  main button {
+    width: 42px;
+    height: 42px;
+  }
+  footer {
+    bottom: 2%;
+  }
+  #time button {
+    min-width: 34px;
+    height: 34px;
+  }
+  #time .active {
+    padding: 0 10px;
+  }
+}
+@media (max-height: 570px) and (orientation: landscape) {
+  h1 {
+    font-size: 10vh;
+    margin: 10px 0;
+  }
+  #intro {
+    font-size: 13px;
+    margin-bottom: 10px;
+  }
+  button,
+  main button {
+    min-width: 34px;
+    width: 34px;
+    height: 34px;
+  }
+  #journal,
+  #time .active {
+    width: auto;
+  }
+  #hint {
+    display: none;
+  }
+}
+body {
+  height: 100dvh;
+  overflow: hidden;
+}
+[hidden] {
+  display: none;
+}

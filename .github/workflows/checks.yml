@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
+#
+# SPDX-License-Identifier: MIT OR CC0-1.0
+
+name: Project checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: DCO, SPDX, REUSE and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify author sign-offs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git show "$BASE:scripts/check-dco.sh" | bash -s -- "$BASE..$HEAD_SHA"
+          else
+            bash scripts/check-dco.sh HEAD
+          fi
+      - name: Check SPDX and REUSE
+        run: |
+          pipx run --spec reuse==6.3.0 reuse lint
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build

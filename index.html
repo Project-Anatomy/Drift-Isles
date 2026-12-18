@@ -1,0 +1,71 @@
+<!--
+SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
+
+SPDX-License-Identifier: MIT OR CC0-1.0
+-->
+
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Drift Isles — An Interactive Atlas</title>
+  </head>
+  <body>
+    <canvas
+      aria-label="Floating island. Drag to rotate and scroll to zoom."
+    ></canvas>
+    <header>
+      <strong
+        ><svg width="42" height="42" viewBox="0 0 44 44" fill="currentColor">
+          <path
+            d="M1 25 15 7l8 11 6-8 14 15H31L19 35zm4 6 14 7 17-10h6L19 43z"
+          />
+          <circle cx="23" cy="6" r="4" /></svg
+        >Drift Isles</strong
+      >
+      <nav>
+        <button id="journal">
+          <i data-lucide="book-open"></i><span>Field notes</span
+          ><b id="count"></b></button
+        ><button id="audio" aria-label="Toggle ambient sound">
+          <i data-lucide="volume-x"></i></button
+        ><button id="full" aria-label="Toggle full screen">
+          <i data-lucide="maximize"></i>
+        </button>
+      </nav>
+    </header>
+    <main aria-live="polite">
+      <small id="number"></small>
+      <h1></h1>
+      <p id="intro"></p>
+      <nav>
+        <button id="prev" aria-label="Previous island">
+          <i data-lucide="arrow-left"></i></button
+        ><button id="next" aria-label="Next island">
+          <i data-lucide="arrow-right"></i>
+        </button>
+        <div id="steps"></div>
+      </nav>
+    </main>
+    <div id="pins"></div>
+    <footer>
+      <nav id="time"></nav>
+      <span id="hint"><i data-lucide="rotate-3d"></i> Drag to rotate</span>
+      <nav id="zoom">
+        <button id="out" aria-label="Zoom out">
+          <i data-lucide="minus"></i></button
+        ><button id="in" aria-label="Zoom in"><i data-lucide="plus"></i></button
+        ><button id="reset" aria-label="Reset view">
+          <i data-lucide="scan"></i>
+        </button>
+      </nav>
+    </footer>
+    <dialog>
+      <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
+      <article></article>
+    </dialog>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+version = 1
+
+[[annotations]]
+path = ["package.json", "package-lock.json"]
+SPDX-FileCopyrightText = "2026 Drift Isles' Contributors"
+SPDX-License-Identifier = "MIT OR CC0-1.0"

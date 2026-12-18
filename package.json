@@ -1,0 +1,23 @@
+{
+  "name": "drift-isles",
+  "version": "1.0.0",
+  "description": "An interactive atlas of floating islands built with Three.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "reuse lint && npm run build"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource/dm-serif-display": "^5.3.1",
+    "lucide": "^1.94.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  },
+  "license": "MIT OR CC0-1.0"
+}
