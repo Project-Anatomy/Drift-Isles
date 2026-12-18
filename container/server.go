@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Drift Isles' Contributors
 // SPDX-License-Identifier: MIT OR CC0-1.0
 
+// Package main serves the Drift Isles web build in a read-only OCI container.
 package main
 
 import (
@@ -15,7 +16,7 @@ func main() {
 		log.Fatal("Run Drift Isles as an unprivileged user.")
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	files := http.FileServer(http.Dir("/site"))
